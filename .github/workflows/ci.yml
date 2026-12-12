@@ -1,12 +1,61 @@
 name: SafeZone CI
+
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+
 permissions:
   contents: read
+  pull-requests: read
+
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+      database: ${{ steps.filter.outputs.database }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Detect changed files
+        id: filter
+        uses: dorny/paths-filter@v4
+        with:
+          base: ${{ github.ref }}
+          filters: |
+            # Only source/build changes need a full Next.js quality run.
+            # README, PPT, PDF, and standalone HTML changes do not match.
+            code:
+              - 'src/**/*.{ts,tsx,js,jsx,css}'
+              - 'drizzle/**'
+              - 'tests/**'
+              - 'scripts/**'
+              - 'package.json'
+              - 'package-lock.json'
+              - 'next.config.*'
+              - 'tsconfig*.json'
+              - 'eslint.config.*'
+              - 'postcss.config.*'
+              - 'vitest.config.*'
+              - 'drizzle.config.*'
+              - '.github/workflows/ci.yml'
+            # Keep DB smoke tests for phase code, schema, and migration changes.
+            # Do not spin up PostGIS for design/docs/PPT/HTML-only commits.
+            database:
+              - 'src/**/*.{ts,tsx,js,jsx,sql}'
+              - 'drizzle/**'
+              - 'tests/**/*.sql'
+              - 'tests/**/*.ts'
+              - 'tests/**/*.tsx'
+              - 'scripts/**'
+              - 'package.json'
+              - 'package-lock.json'
+              - 'drizzle.config.*'
+
   quality:
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # These are NON-PRODUCTION values used only while compiling route modules.
@@ -19,8 +68,8 @@ jobs:
       RESEND_API_KEY: re_ci_dummy
       EMAIL_FROM: SafeZone <ci@example.invalid>
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
@@ -30,7 +79,10 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
   database:
+    needs: changes
+    if: ${{ needs.changes.outputs.database == 'true' || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -45,8 +97,8 @@ jobs:
           --health-cmd "pg_isready -U safezone_owner -d safezone"
           --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
@@ -79,3 +131,31 @@ jobs:
           psql -h 127.0.0.1 -U safezone_owner -d safezone -v ON_ERROR_STOP=1 -f tests/sql/smoke.sql
           psql -h 127.0.0.1 -U safezone_owner -d safezone -v ON_ERROR_STOP=1 -f tests/sql/auth-smoke.sql
           psql -h 127.0.0.1 -U safezone_owner -d safezone -v ON_ERROR_STOP=1 -f tests/sql/reporting-smoke.sql
+
+  # Public availability check runs on main pushes or manual execution, not on PRs.
+  check-live-site:
+    if: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+
+    steps:
+      - name: Check https://safezone.sukhad.online
+        shell: bash
+        run: |
+          URL="https://safezone.sukhad.online/"
+          for attempt in {1..20}; do
+            HTTP_CODE=$(curl --location --silent --show-error --output /dev/null \
+              --max-time 15 --write-out '%{http_code}' "$URL") || HTTP_CODE="000"
+
+            if [ "$HTTP_CODE" = "200" ]; then
+              echo "Website is ONLINE: $URL (HTTP 200)"
+              exit 0
+            fi
+
+            echo "Attempt $attempt/20: HTTP $HTTP_CODE. Retrying in 15 seconds..."
+            sleep 15
+          done
+
+          echo "::error::Website did not return HTTP 200: $URL"
+          exit 1
+
