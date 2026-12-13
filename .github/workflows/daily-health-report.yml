@@ -1,0 +1,45 @@
+name: SafeZone Health Report (Every 6 Hours)
+
+on:
+  schedule:
+    # Every 6 hours: 01:00, 07:00, 13:00 and 19:00 IST.
+    # 19:30, 01:30, 07:30 and 13:30 UTC, respectively.
+    # GitHub may delay scheduled runs under load.
+    - cron: "30 1,7,13,19 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: safezone-health-report
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    name: Check production and email status
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      SAFEZONE_BASE_URL: https://safezone.sukhad.online
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      MONITOR_RESEND_API_KEY: ${{ secrets.MONITOR_RESEND_API_KEY }}
+      MONITOR_EMAIL_TO: ${{ secrets.MONITOR_EMAIL_TO }}
+      MONITOR_EMAIL_FROM: ${{ vars.MONITOR_EMAIL_FROM }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Check website, dependencies, certificate and CI; email report
+        run: python scripts/daily_health_report.py
+      - name: Save JSON report as Actions artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: safezone-health-${{ github.run_id }}
+          path: health-report.json
+          retention-days: 14
+          if-no-files-found: warn
