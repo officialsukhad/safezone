@@ -1,0 +1,31 @@
+name: SafeZone Repository Activity Email
+
+on:
+  push:
+    branches:
+      - '**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  notify:
+    name: Email commit or merge activity
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.deleted == false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      MONITOR_RESEND_API_KEY: ${{ secrets.MONITOR_RESEND_API_KEY }}
+      MONITOR_EMAIL_TO: ${{ secrets.MONITOR_EMAIL_TO }}
+      MONITOR_EMAIL_FROM: ${{ vars.MONITOR_EMAIL_FROM }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Send repository activity email
+        run: python scripts/repository_activity_email.py
+
