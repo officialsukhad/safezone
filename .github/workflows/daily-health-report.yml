@@ -2,10 +2,10 @@ name: SafeZone Health Report (Every 6 Hours)
 
 on:
   schedule:
-    # Every 6 hours: 01:00, 07:00, 13:00 and 19:00 IST.
-    # 19:30, 01:30, 07:30 and 13:30 UTC, respectively.
+    # Every 6 hours: 01:13, 07:13, 13:13 and 19:13 IST.
+    # 19:43, 01:43, 07:43 and 13:43 UTC, respectively.
     # GitHub may delay scheduled runs under load.
-    - cron: "30 1,7,13,19 * * *"
+    - cron: "43 1,7,13,19 * * *"
   workflow_dispatch:
 
 permissions:
